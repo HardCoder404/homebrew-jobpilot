@@ -79,7 +79,6 @@ jobs:
           const { setTimeout: delay } = require("node:timers/promises");
           const [route, target] = process.argv.slice(2);
           const win = process.platform === "win32";
-          const home = os.homedir();
           const join = path.join;
           assert.match(target, /^\d+\.\d+\.\d+$/);
           assert.equal(process.arch, win ? "x64" : "arm64");
@@ -91,13 +90,32 @@ jobs:
                 "S-1-5-32-544",
               ),
             );
-            process.env.PLAYWRIGHT_BROWSERS_PATH = path.resolve("browsers");
+            // Start-Process with alternate credentials can inherit the runner's paths.
+            // Resolve folders from the loaded user's token before running the installer.
+            const profile = os.userInfo().homedir;
+            assert.match(path.basename(profile), /^JobPilotCheck(?:\..*)?$/i);
+            const local = join(profile, "AppData", "Local");
+            const temp = join(local, "Temp");
+            fs.mkdirSync(temp, { recursive: true });
+            Object.assign(process.env, {
+              USERPROFILE: profile,
+              USERNAME: os.userInfo().username,
+              HOME: profile,
+              HOMEPATH: profile.slice(2),
+              HOMEDRIVE: profile.slice(0, 2),
+              APPDATA: join(profile, "AppData", "Roaming"),
+              LOCALAPPDATA: local,
+              TEMP: temp,
+              TMP: temp,
+              PLAYWRIGHT_BROWSERS_PATH: path.resolve("browsers"),
+            });
             console.log("Verified standard Windows account");
           } else {
             assert.equal(process.platform, "darwin");
             assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
             assert(["dmg", "brew", "upgrade"].includes(route));
           }
+          const home = os.homedir();
           const { _electron, chromium } = require("playwright-core");
           const data = win
             ? join(process.env.APPDATA, "JobPilot AI")
@@ -232,12 +250,12 @@ jobs:
             });
             assert.equal(await proc.evaluate(({ app }) => app.getVersion()), version);
             const actual = await proc.evaluate(({ app }) => app.getPath("userData"));
-            assert.equal(
-              path.resolve(actual).toLowerCase(),
-              path.resolve(dir).toLowerCase(),
-            );
             const window = await proc.firstWindow({ timeout: 25000 });
             await window.locator("main h1").first().waitFor({ timeout: 20000 });
+            // On macOS the temporary directory can be /var or /private/var.
+            const real = (p) => fs.realpathSync.native(p);
+            assert.equal(real(actual), real(dir));
+            if (other) assert.notEqual(real(actual), real(data));
             call = async (cmd, x = {}) => {
               const result = await window.evaluate(
                 ([command, params]) => window.pilot.call(command, params),

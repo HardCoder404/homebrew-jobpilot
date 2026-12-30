@@ -25,10 +25,6 @@ jobs:
           if ((Get-FileHash -Algorithm SHA256 -Path setup.exe).Hash -ne "e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78") {
             throw "Installer checksum mismatch"
           }
-      - name: Check clean install, launch, local storage, restart and uninstall
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
           $homeDir = Join-Path $env:LOCALAPPDATA "Programs\JobPilot AI"
           $exe = Join-Path $homeDir "runtime\JobPilot AI.exe"
           $profileDir = Join-Path $env:APPDATA "JobPilot AI"
@@ -39,60 +35,93 @@ jobs:
           foreach ($item in @($homeDir, $profileDir, $shortcut, $registration)) {
             if (Test-Path $item) { throw "Requires a fresh Windows runner" }
           }
+      - name: Set up Microsoft's x64 WinGet client
+        if: inputs.method != 'installer'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # The hosted image may contain an incomplete provisioned App Installer.
+          $source = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
+          $bundle = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+          $deps = 'DesktopAppInstaller_Dependencies.zip'
+          Invoke-WebRequest "$source/$deps" -OutFile $deps
+          Invoke-WebRequest "$source/$bundle" -OutFile $bundle
+          if ((Get-FileHash $deps).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0' -or (Get-FileHash $bundle).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') {
+            throw "WinGet download mismatch"
+          }
+          Expand-Archive $deps -DestinationPath dependencies
+          $x64 = @(Get-ChildItem -Recurse dependencies -File | Where-Object { $_.Extension -in '.appx','.msix' -and $_.FullName -match 'x64' })
+          if (!$x64) { throw "Missing x64 dependencies" }
+          Write-Output $x64.Name
+          Add-AppxPackage -Path (Resolve-Path $bundle) -DependencyPath $x64.FullName
+          # Use the package executable directly. The Server alias can pass its own path as a command.
+          $packagePath = (Get-AppxPackage -Name Microsoft.DesktopAppInstaller).InstallLocation
+          if (!(Test-Path (Join-Path $packagePath 'winget.exe'))) { throw "Missing App Installer" }
+          $env:PATH = "$packagePath;$env:PATH"
+          (Get-Command winget.exe).Source
+          winget --version
+          if ($LASTEXITCODE) { throw "WinGet unavailable" }
+          Add-Content -Path $env:GITHUB_PATH -Value $packagePath
+      - name: Validate all three files with WinGet
+        if: inputs.method == 'manifest'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $inputs = (Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json).inputs
+          $id = 'JobPilot.JobPilotAI'
+          $commit = $inputs.manifest_commit
+          if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw "Expected a full fork commit SHA" }
+          $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "jobpilot-manifest")
+          $base = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY_OWNER/winget-pkgs/$commit/manifests/j/JobPilot/JobPilotAI/2.5.1"
+          foreach ($part in @('', '.locale.en-US', '.installer')) {
+            $name = "$id$part.yaml"
+            Invoke-WebRequest -Uri "$base/$name" -OutFile (Join-Path $dir $name)
+          }
+          $info = Get-Content (Join-Path $dir "$id.installer.yaml") -Raw
+          if (!$info.Contains('InstallerUrl: https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe') -or !$info.ToLowerInvariant().Contains('installersha256: e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78')) { throw "Unexpected installer" }
+          winget validate --manifest $dir.FullName
+          if ($LASTEXITCODE) { throw "WinGet validation failed" }
+          Write-Output "WinGet manifest validated for commit $commit"
+      - name: Install JobPilot AI
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
           $inputs = (Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json).inputs
           $id = 'JobPilot.JobPilotAI'
           if ($inputs.method -eq 'installer') {
             $setup = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -Wait -PassThru
             if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
-          } else {
-            # The hosted image may contain an incomplete provisioned App Installer.
-            $source = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
-            $bundle = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
-            $deps = 'DesktopAppInstaller_Dependencies.zip'
-            Invoke-WebRequest "$source/$deps" -OutFile $deps
-            Invoke-WebRequest "$source/$bundle" -OutFile $bundle
-            if ((Get-FileHash $deps).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0' -or (Get-FileHash $bundle).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') {
-              throw "WinGet download mismatch"
+          } elseif ($inputs.method -eq 'manifest') {
+            $dir = Join-Path $env:RUNNER_TEMP 'jobpilot-manifest'
+            winget settings --enable LocalManifestFiles
+            if ($LASTEXITCODE) { throw "Cannot enable local manifest installation on this VM" }
+            try {
+              winget install --manifest $dir --silent --disable-interactivity
+              if ($LASTEXITCODE) { throw "Install from local manifest failed" }
+            } finally {
+              winget settings --disable LocalManifestFiles
             }
-            Expand-Archive $deps -DestinationPath dependencies
-            $x64 = @(Get-ChildItem -Recurse dependencies -File | Where-Object { $_.Extension -in '.appx','.msix' -and $_.FullName -match 'x64' })
-            if (!$x64) { throw "Missing x64 dependencies" }
-            Write-Output $x64.Name
-            Add-AppxPackage -Path (Resolve-Path $bundle) -DependencyPath $x64.FullName
-            # Use the package executable directly. The Server alias can pass its own path as a command.
-            $packagePath = (Get-AppxPackage -Name Microsoft.DesktopAppInstaller).InstallLocation
-            if (!(Test-Path (Join-Path $packagePath 'winget.exe'))) { throw "Missing App Installer" }
-            $env:PATH = "$packagePath;$env:PATH"
-            (Get-Command winget.exe).Source
-            winget --version
-            if ($LASTEXITCODE) { throw "WinGet unavailable" }
-            if ($inputs.method -eq 'manifest') {
-              $commit = $inputs.manifest_commit
-              if ($commit -cnotmatch '^[0-9a-f]{40}$') { throw "Expected a full fork commit SHA" }
-              $dir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP "jobpilot-manifest")
-              $base = "https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY_OWNER/winget-pkgs/$commit/manifests/j/JobPilot/JobPilotAI/2.5.1"
-              foreach ($part in @('', '.locale.en-US', '.installer')) {
-                $name = "$id$part.yaml"
-                Invoke-WebRequest -Uri "$base/$name" -OutFile (Join-Path $dir $name)
-              }
-              $info = Get-Content (Join-Path $dir "$id.installer.yaml") -Raw
-              if (!$info.Contains('InstallerUrl: https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe') -or !$info.ToLowerInvariant().Contains('installersha256: e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78')) { throw "Unexpected installer" }
-              winget validate --manifest $dir.FullName
-              if ($LASTEXITCODE) { throw "WinGet validation failed" }
-              Write-Output "WinGet manifest validated for commit $commit"
-              winget settings --enable LocalManifestFiles
-              if ($LASTEXITCODE) { throw "Cannot enable local manifest installation on this VM" }
-              try {
-                winget install --manifest $dir.FullName --disable-interactivity
-                if ($LASTEXITCODE) { throw "Install from local manifest failed" }
-              } finally {
-                winget settings --disable LocalManifestFiles
-              }
-            } elseif ($inputs.method -eq 'catalog') {
-              winget install --id $id --exact --source winget --disable-interactivity
-              if ($LASTEXITCODE) { throw "Public WinGet install failed" }
-            } else { throw "Unknown test method" }
-          }
+          } elseif ($inputs.method -eq 'catalog') {
+            winget install --id $id --exact --source winget --disable-interactivity
+            if ($LASTEXITCODE) { throw "Public WinGet install failed" }
+          } else { throw "Unknown test method" }
+      - name: Verify version, launch twice and uninstall
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $homeDir = Join-Path $env:LOCALAPPDATA "Programs\JobPilot AI"
+          $exe = Join-Path $homeDir "runtime\JobPilot AI.exe"
+          $profileDir = Join-Path $env:APPDATA "JobPilot AI"
+          $database = Join-Path $profileDir "jobpilot.sqlite"
+          $keyFile = Join-Path $profileDir "storage.key"
+          $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\JobPilot AI.lnk"
+          $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
+          $inputs = (Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json).inputs
+          $id = 'JobPilot.JobPilotAI'
           if (!(Test-Path $exe) -or !(Test-Path $shortcut)) { throw "Install failed" }
           if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.1") { throw "Incorrect installed version" }
           Write-Output "Verified $($inputs.method) install of $id 2.5.1"

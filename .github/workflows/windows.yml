@@ -124,33 +124,37 @@ jobs:
             winget settings --enable LocalManifestFiles
             if ($LASTEXITCODE) { throw "Cannot enable local manifest installation on this VM" }
             try {
+              # Diagnostic tracing on a fresh test VM. No interaction with Windows dialogs.
+              $channel = 'Microsoft-Windows-SmartScreen/Debug'
+              $since = Get-Date
+              $trace = Get-WinEvent -ListLog $channel -ErrorAction SilentlyContinue
+              if ($trace -and !$trace.IsEnabled) {
+                wevtutil sl $channel /e:true
+                Write-Host "Diagnostic logging status" $LASTEXITCODE
+              }
               $cli = (Get-Command winget.exe).Source
-              $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--scope', 'user', '--silent', '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
-              if (!$install.WaitForExit(25000)) {
-                # On a hosted VM, report the window(s) WinGet is waiting on without interacting.
-                Add-Type -AssemblyName UIAutomationTypes
-                Add-Type -AssemblyName UIAutomationClient
-                $tree = [System.Windows.Automation.TreeScope]
-                $any = [System.Windows.Automation.Condition]::TrueCondition
-                $targets = @(Get-Process -Name 'winget','*SmartScreen*','JobPilot*','consent' -ErrorAction SilentlyContinue)
-                foreach ($proc in $targets) {
-                  Write-Host $proc.Id $proc.Name $proc.MainWindowHandle $proc.MainWindowTitle
-                  if (!$proc.MainWindowHandle) { continue }
-                  try {
-                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
-                    $window.FindAll($tree::Descendants, $any) | Select-Object -First 20 | ForEach-Object { Write-Host $_.Current.Name }
-                  } catch { Write-Warning "Window unavailable" }
-                }
+              $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--silent', '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
+              if (!$install.WaitForExit(30000)) {
                 $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)")
                 Write-Host "WinGet children:" $children.Count $children.Name
-                Get-Process | Where-Object MainWindowHandle | Select-Object Id, ProcessName, MainWindowHandle
+                Get-Process -Name 'winget','*SmartScreen*','JobPilot*','consent' -ErrorAction SilentlyContinue | Format-Table Name,MainWindowTitle,StartTime
                 $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
                 Write-Output "Registered by the installer: $(Test-Path $reg)"
+                if ($trace) {
+                  Get-WinEvent -FilterHashtable @{ LogName=$channel; StartTime=$since } -Oldest -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object {
+                    Write-Host "SmartScreen event" $_.Id $_.TaskDisplayName $_.OpcodeDisplayName
+                    ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object {
+                      if ($_.Name -match 'Result|Disposition|Reputation|Decision|Rating|State|Action|Status|Threat|Reason|Policy|Verdict|Response|CheckType|Prompt|UIType|Error|Warning' -and $_.'#text' -match '^[a-zA-Z0-9 .,()_-]{1,90}$') {
+                        Write-Host $_.Name $_.'#text'
+                      }
+                    }
+                  }
+                }
                 $logs = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
                 Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
-                  Get-Content $_.FullName -Tail 40 | Select-String 'Executing|Installer args|ShellExecute|install phase|JobPilot|Waiting|[Ee]rror|elevation|mutex'
+                  Get-Content $_.FullName -Tail 90 | Select-String 'Installer args|ShellExecute|Starting:|Waiting|[Ee]rror|elevation|mutex'
                 }
-                if (!$install.WaitForExit(65000)) { throw "WinGet did not return after install" }
+                if (!$install.WaitForExit(35000)) { throw "WinGet did not complete the local manifest install." }
               }
               if ($install.ExitCode -ne 0) { throw "Local manifest install failed ($($install.ExitCode))" }
             } finally {

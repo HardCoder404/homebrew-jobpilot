@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta
+      name="description"
+      content="Download JobPilot AI for Apple silicon or Windows x64. Check matches, prepare a message and track applications on your computer."
+    />
+    <title>Download JobPilot AI · Free desktop beta</title>
+    <link rel="icon" type="image/png" href="./skipper.png" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f6f7fc;
+        color: #19203a;
+        font:
+          16px/1.55 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        letter-spacing: -0.12px;
+      }
+      main,
+      nav,
+      footer {
+        width: min(924px, 90%);
+        margin: auto;
+      }
+      nav,
+      footer,
+      .row,
+      .cmd,
+      .links,
+      .brand {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      nav {
+        padding: 24px 0;
+        border-bottom: 1px solid #e0e3f0;
+      }
+      .brand {
+        font-weight: 750;
+        font-size: 22px;
+        letter-spacing: -1px;
+        gap: 8px;
+      }
+      .brand img {
+        width: 52px;
+        height: 52px;
+      }
+      .brand span {
+        color: #6252db;
+      }
+      a,
+      button {
+        font: inherit;
+        color: #5041cb;
+        font-weight: 600;
+        text-underline-offset: 4px;
+      }
+      a:hover {
+        color: #231796;
+      }
+      a:focus-visible,
+      button:focus-visible,
+      summary:focus-visible {
+        outline: 3px solid #8273ff;
+        outline-offset: 4px;
+      }
+      nav a {
+        font-size: 14px;
+        text-decoration: none;
+      }
+      header {
+        padding: 45px 0 32px;
+        text-align: center;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(35px, 5.2vw, 56px);
+        line-height: 1.1;
+        letter-spacing: -0.055em;
+        margin: 14px auto;
+      }
+      p {
+        color: #59627c;
+      }
+      header p {
+        font-size: 18px;
+        max-width: 605px;
+        margin: auto;
+      }
+      small {
+        color: #5849ca;
+        font-size: 13px;
+        font-weight: 650;
+        letter-spacing: 0.18px;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid #dcd8ff;
+        border-radius: 24px;
+        padding: 4px 13px;
+        background: #eeecff;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 18px;
+      }
+      article,
+      section {
+        background: white;
+        border: 1px solid #dfe2ef;
+        border-radius: 20px;
+        padding: 25px;
+        box-shadow: 0 3px 6px #252b5204;
+      }
+      article {
+        display: flex;
+        flex-direction: column;
+      }
+      .row {
+        justify-content: flex-start;
+        gap: 13px;
+      }
+      h2 {
+        font-size: 23px;
+        letter-spacing: -0.8px;
+        line-height: 1.25;
+      }
+      .row p {
+        font-size: 14px;
+        margin-top: 3px;
+      }
+      .os {
+        display: grid;
+        place-items: center;
+        width: 54px;
+        height: 54px;
+        background: #f0efff;
+        border-radius: 14px;
+        color: #5245ce;
+      }
+      .os.win {
+        background: #eaf4ff;
+        color: #1770c9;
+      }
+      .download {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        border-radius: 11px;
+        padding: 14px 8px;
+        text-decoration: none;
+        color: #fff;
+        background: #5546d5;
+        margin: 23px 0 14px;
+      }
+      .download:hover {
+        background: #4334be;
+        color: white;
+      }
+      .download svg {
+        flex-shrink: 0;
+      }
+      article > p {
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      section {
+        margin: 18px 0;
+        padding: 20px 25px;
+      }
+      section h2 {
+        font-size: 18px;
+        letter-spacing: -0.4px;
+      }
+      .cmd {
+        padding: 14px 16px;
+        background: #1b2039;
+        border-radius: 11px;
+        margin-top: 12px;
+        color: #f2f2ff;
+      }
+      code {
+        font:
+          14px/1.5 ui-monospace,
+          "SFMono-Regular",
+          Consolas,
+          monospace;
+        overflow-wrap: anywhere;
+        user-select: all;
+      }
+      button {
+        flex: none;
+        cursor: pointer;
+        background: none;
+        border: 1px solid #555b79;
+        border-radius: 7px;
+        padding: 6px 13px;
+        color: white;
+        font-size: 13px;
+      }
+      button:hover {
+        background: #343b63;
+      }
+      details {
+        font-size: 14px;
+        color: #4d5570;
+        margin-top: 16px;
+      }
+      summary {
+        color: #5142c4;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      details div {
+        margin: 10px 0;
+        overflow-wrap: anywhere;
+      }
+      details code {
+        font-size: 13px;
+        display: block;
+      }
+      aside {
+        font-size: 14px;
+        padding: 1px 4px 16px;
+        color: #555f78;
+      }
+      footer {
+        border-top: 1px solid #dfe2ef;
+        padding: 20px 0 33px;
+        color: #616b87;
+        font-size: 14px;
+        flex-wrap: wrap;
+      }
+      .links {
+        gap: 22px;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 660px) {
+        .grid {
+          grid-template-columns: 1fr;
+          gap: 12px;
+        }
+        header {
+          padding: 30px 0 22px;
+        }
+        header p {
+          font-size: 16px;
+        }
+        nav {
+          padding: 12px 0;
+        }
+        .brand {
+          font-size: 19px;
+          gap: 4px;
+        }
+        .brand img {
+          width: 42px;
+          height: 42px;
+        }
+        article,
+        section {
+          padding: 19px;
+        }
+        section {
+          margin-top: 12px;
+        }
+        .cmd {
+          padding: 12px;
+          gap: 10px;
+        }
+        code {
+          font-size: 13px;
+        }
+        .download {
+          margin: 16px 0 10px;
+        }
+        h2 {
+          font-size: 21px;
+        }
+        .links {
+          gap: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <nav>
+      <div class="brand">
+        <img src="./skipper.png" width="52" height="52" alt="" />
+        <div>JobPilot <span>AI</span></div>
+      </div>
+      <a href="https://github.com/HardCoder404/homebrew-jobpilot#first-application">Setup guide ↗</a>
+    </nav>
+    <main>
+      <header>
+        <small class="badge">Free desktop beta · v2.5.0</small>
+        <h1>Download JobPilot AI</h1>
+        <p>
+          Check job matches, draft messages and track applications across eight
+          job sites. Guided mode needs no subscription or extension.
+        </p>
+      </header>
+      <div class="grid">
+        <article>
+          <div class="row">
+            <div class="os">
+              <svg
+                aria-hidden="true"
+                width="28"
+                height="31"
+                viewBox="0 0 24 26"
+                fill="currentColor"
+              >
+                <path
+                  d="M16.6.7c.2 1.6-.5 3-1.4 4.1-1 1.1-2.4 1.9-3.9 1.8-.1-1.5.5-2.9 1.5-3.9 1-1.1 2.6-1.9 3.8-2M21.5 9.2c-2.1 1.3-3.1 3.1-2.9 5.2.2 2.1 1.4 3.7 3.5 4.7-.6 1.6-1.4 3.1-2.6 4.6-1.1 1.4-2.3 2.1-4 1.4-2.8-1.2-3.6-1.1-6.2 0-1.4.6-2.6.1-3.9-1.5C2 19.5.5 13.3 2.8 9.6c1.4-2.2 4.1-3.3 6.5-2.5l2.1.8c1.2.5 2.5-.5 4.3-.9 2.1-.5 4.3.1 5.8 2.2"
+                />
+              </svg>
+            </div>
+            <div>
+              <h2>macOS</h2>
+              <p>Apple silicon · M series · 128 MiB</p>
+            </div>
+          </div>
+          <a class="download" href="https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-arm64.dmg"
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
+            >Download for Mac (.dmg)</a
+          >
+          <p>
+            Drag JobPilot AI to Applications. This build uses an ad hoc
+            signature and has no Apple notarization.
+          </p>
+        </article>
+        <article>
+          <div class="row">
+            <div class="os win">
+              <svg
+                aria-hidden="true"
+                width="26"
+                height="26"
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              >
+                <path
+                  d="M1 1h10.3v10.3H1zm11.7 0H23v10.3H12.7zM1 12.7h10.3V23H1zm11.7 0H23V23H12.7z"
+                />
+              </svg>
+            </div>
+            <div>
+              <h2>Windows</h2>
+              <p>x64 · Experimental · 154 MiB</p>
+            </div>
+          </div>
+          <a class="download" href="https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-x64-Setup.exe"
+            ><svg
+              width="19"
+              height="19"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
+            >Download for Windows (.exe)</a
+          >
+          <p>
+            Run the installer under your own account. This build is unsigned and
+            still needs testing on a Windows PC.
+          </p>
+        </article>
+      </div>
+      <section>
+        <h2>Install with Homebrew on Mac</h2>
+        <div class="cmd">
+          <code id="command">brew install --cask hardcoder404/jobpilot/jobpilot-ai</code
+          ><button
+            type="button"
+            id="copy"
+            aria-label="Copy Homebrew command"
+            aria-live="polite"
+            hidden
+          >
+            Copy
+          </button>
+        </div>
+        <details>
+          <summary>Verify your download</summary>
+          <div>
+            Compare the SHA-256 of the file with the matching value below.
+          </div>
+          <div>Mac · JobPilot-AI-2.5.0-arm64.dmg<code>e2b72e212702fc2518bd6b26dcd9b1c55b3b223a82c71c940fd4b5ed34d8a582</code></div>
+          <div>Windows · JobPilot-AI-2.5.0-x64-Setup.exe<code>8cf9062668889a3e673592a223108933ec1b7f08c292d96ee8724377fc6c62e0</code></div>
+          <a href="https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/SHA256SUMS">Download checksums</a>
+        </details>
+      </section>
+      <aside>
+        Your device may block these beta builds. Keep security protections
+        enabled. If installation is blocked, wait for a trusted release.
+      </aside>
+    </main>
+    <footer>
+      <span>JobPilot AI · 2.5.0</span>
+      <div class="links">
+        <a href="https://github.com/HardCoder404/homebrew-jobpilot#data-and-removal">Data &amp; removal</a
+        ><a href="https://github.com/HardCoder404/homebrew-jobpilot/releases/tag/v2.5.0">GitHub release ↗</a>
+      </div>
+    </footer>
+    <script src="copy.js"></script>
+  </body>
+</html>

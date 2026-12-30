@@ -1,5 +1,7 @@
 # JobPilot AI 2.5.0
 
+**[Download JobPilot AI for Mac or Windows →](https://hardcoder404.github.io/homebrew-jobpilot/)**
+
 Check a job against your profile, draft a message and keep the receipt in one place. Guided mode is free. It runs without a subscription, API key or browser extension. Submit applications yourself on each job site.
 
 | Free beta | Download | Compatibility |

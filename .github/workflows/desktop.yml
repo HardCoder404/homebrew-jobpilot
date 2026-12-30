@@ -177,7 +177,8 @@ jobs:
             $elements = $win.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
             foreach ($item in $elements) {
               if ($item.Current.AutomationId -eq '1' -and $item.Current.Name -match '^&?Close$' -and $item.Current.IsEnabled) {
-                $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                # NSIS exposes Close but may not implement the UI Automation Invoke pattern.
+                if (!$setup.CloseMainWindow()) { throw 'Could not close completed setup' }
                 if (!$setup.WaitForExit(6000)) { throw 'Setup did not exit after Close' }
                 break
               }

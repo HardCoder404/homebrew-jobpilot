@@ -100,34 +100,39 @@ jobs:
             if ($LASTEXITCODE) { throw "Cannot enable local manifest installation on this VM" }
             try {
               $cli = (Get-Command winget.exe).Source
-              $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
+              $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--scope', 'user', '--silent', '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
               if (!$install.WaitForExit(25000)) {
-                # Read dialog titles and text on this disposable VM only. Never accept a prompt.
+                # On a hosted VM, report the window(s) WinGet is waiting on without interacting.
                 Add-Type -AssemblyName UIAutomationTypes
                 Add-Type -AssemblyName UIAutomationClient
                 $tree = [System.Windows.Automation.TreeScope]
-                $root = [System.Windows.Automation.AutomationElement]::RootElement
                 $any = [System.Windows.Automation.Condition]::TrueCondition
-                foreach ($window in $root.FindAll($tree::Children, $any)) {
-                  $proc = Get-Process -Id $window.Current.ProcessId -ErrorAction SilentlyContinue
-                  if ($proc.Name -notmatch 'winget|jobpilot|setup|smartscreen|consent') { continue }
-                  Write-Host $proc.Name $window.Current.Name
-                  $window.FindAll($tree::Descendants, $any) | Select-Object -First 20 | ForEach-Object { Write-Host $_.Current.Name }
+                $targets = @(Get-Process -Name 'winget','*SmartScreen*','JobPilot*','consent' -ErrorAction SilentlyContinue)
+                foreach ($proc in $targets) {
+                  Write-Host $proc.Id $proc.Name $proc.MainWindowHandle $proc.MainWindowTitle
+                  if (!$proc.MainWindowHandle) { continue }
+                  try {
+                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+                    $window.FindAll($tree::Descendants, $any) | Select-Object -First 20 | ForEach-Object { Write-Host $_.Current.Name }
+                  } catch { Write-Warning "Window unavailable" }
                 }
+                $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)")
+                Write-Host "WinGet children:" $children.Count $children.Name
+                Get-Process | Where-Object MainWindowHandle | Select-Object Id, ProcessName, MainWindowHandle
                 $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
                 Write-Output "Registered by the installer: $(Test-Path $reg)"
                 $logs = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
                 Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
                   Get-Content $_.FullName -Tail 40 | Select-String 'Executing|Installer args|ShellExecute|install phase|JobPilot|Waiting|[Ee]rror|elevation|mutex'
                 }
-                if (!$install.WaitForExit(35000)) { throw "WinGet did not return after install" }
+                if (!$install.WaitForExit(65000)) { throw "WinGet did not return after install" }
               }
               if ($install.ExitCode -ne 0) { throw "Local manifest install failed ($($install.ExitCode))" }
             } finally {
               winget settings --disable LocalManifestFiles
             }
           } elseif ($inputs.method -eq 'catalog') {
-            winget install --id $id --exact --source winget --disable-interactivity
+            winget install --id $id --exact --source winget --scope user --silent --disable-interactivity
             if ($LASTEXITCODE) { throw "Public WinGet install failed" }
           } else { throw "Unknown test method" }
       - name: Verify version, launch twice and uninstall

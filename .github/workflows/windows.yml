@@ -56,6 +56,12 @@ jobs:
                 throw "Desktop window did not open"
               }
               if ((Get-Item $database).Length -lt 1) { throw "No local database" }
+              # Give the first-run browser profile a chance to finish writing its preferences.
+              $localState = Join-Path $profileDir "Local State"
+              Write-Host "Profile initialized at window creation" (Test-Path $localState)
+              for ($j = 0; $j -lt 20 -and !(Test-Path $localState); $j++) { Start-Sleep -Seconds 1 }
+              Write-Host "Profile metadata exists after startup" (Test-Path $localState)
+              Start-Sleep -Seconds 5
               $ref = (Get-Content -Raw $keyFile).Trim()
               if ($ref -notmatch '^storage-[a-f0-9]{40}$') { throw "Missing key reference" }
               $protectedFile = Join-Path $profileDir ($ref + ".dpapi")

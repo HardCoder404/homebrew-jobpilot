@@ -1,0 +1,69 @@
+name: Verify Windows beta
+on: workflow_dispatch
+permissions: {}
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - name: Download the public x64 installer and match its SHA-256
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Invoke-WebRequest -Uri "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-x64-Setup.exe" -OutFile "setup.exe"
+          if ((Get-FileHash -Algorithm SHA256 -Path setup.exe).Hash -ne "8cf9062668889a3e673592a223108933ec1b7f08c292d96ee8724377fc6c62e0") {
+            throw "Installer checksum mismatch"
+          }
+      - name: Check clean install, launch, local storage, restart and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $homeDir = Join-Path $env:LOCALAPPDATA "Programs\JobPilot AI"
+          $exe = Join-Path $homeDir "runtime\JobPilot AI.exe"
+          $profileDir = Join-Path $env:APPDATA "JobPilot AI"
+          $database = Join-Path $profileDir "jobpilot.sqlite"
+          $keyFile = Join-Path $profileDir "storage.key"
+          $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\JobPilot AI.lnk"
+          $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
+          foreach ($item in @($homeDir, $profileDir, $shortcut, $registration)) {
+            if (Test-Path $item) { throw "Requires a fresh Windows runner" }
+          }
+          $setup = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -Wait -PassThru
+          if ($setup.ExitCode -ne 0 -or !(Test-Path $exe) -or !(Test-Path $shortcut)) { throw "Install failed" }
+          if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.0") { throw "Incorrect installed version" }
+          Write-Output "Per-user installation and Start menu entry verified"
+          function Test-JobPilotLaunch {
+            $instance = Start-Process -FilePath $exe -PassThru
+            try {
+              for ($i = 0; $i -lt 60; $i++) {
+                Start-Sleep -Seconds 1
+                $instance.Refresh()
+                if ($instance.HasExited) { throw "Early process exit" }
+                if ($instance.MainWindowTitle -eq 'JobPilot AI' -and (Test-Path $database) -and (Test-Path $keyFile)) { break }
+              }
+              if ($instance.MainWindowTitle -ne 'JobPilot AI' -or !$instance.Responding) { throw "Desktop window did not open" }
+              if ((Get-Item $database).Length -lt 1) { throw "No local database" }
+              $ref = (Get-Content -Raw $keyFile).Trim()
+              if ($ref -notmatch '^storage-[a-f0-9]{40}$') { throw "Missing key reference" }
+              $protectedFile = Join-Path $profileDir ($ref + ".dpapi")
+              if ((Get-Item $protectedFile).Length -lt 1) { throw "Missing DPAPI file" }
+              return (Get-FileHash -Path $protectedFile).Hash
+            } finally {
+              if (!$instance.HasExited) {
+                Stop-Process -InputObject $instance -Force
+                $instance.WaitForExit(15000) | Out-Null
+              }
+              Start-Sleep -Seconds 3
+            }
+          }
+          $first = Test-JobPilotLaunch
+          if ((Test-JobPilotLaunch) -ne $first) { throw "Unexpected new workspace on restart" }
+          Write-Output "Two desktop launches and persistent protected storage verified"
+          $uninstaller = Join-Path $homeDir "Uninstall.exe"
+          Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait
+          for ($i = 0; $i -lt 20 -and (Test-Path $exe); $i++) { Start-Sleep -Seconds 1 }
+          foreach ($item in @($exe, $shortcut, $registration, $uninstaller)) {
+            if (Test-Path $item) { throw "Incomplete uninstall" }
+          }
+          if (!(Test-Path $database) -or !(Test-Path $keyFile)) { throw "Workspace unexpectedly removed" }
+          Write-Output "Uninstall verified. Local workspace preserved on this disposable VM."

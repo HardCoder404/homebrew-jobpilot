@@ -1,42 +1,46 @@
 name: Verify Windows beta
+run-name: JobPilot AI 2.5.1 · Windows ${{ inputs.method }} test
 on:
   workflow_dispatch:
     inputs:
       method:
-        description: How to install JobPilot on the disposable Windows VM
+        description: Preflight checks the EXE and WinGet download separately. Manifest and catalog run winget install.
         type: choice
         default: installer
-        options: [installer, manifest-download, manifest, catalog]
+        options: [installer, preflight, manifest, catalog]
       manifest_commit:
-        description: Full commit SHA from the publisher's WinGet fork for a manifest test
+        description: Full commit SHA from the publisher's WinGet fork for preflight or manifest
         type: string
         required: false
 permissions: {}
 jobs:
   install:
+    name: Windows · ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: >-
+          ${{ inputs.method == 'preflight'
+              && fromJSON('["installer","manifest-download"]')
+              || fromJSON(format('["{0}"]', inputs.method)) }}
+    env:
+      TEST_METHOD: ${{ matrix.check }}
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
-      - name: Download the public x64 installer and match its SHA-256
+      - name: Check that the test machine is clean
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Invoke-WebRequest -Uri "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe" -OutFile "setup.exe"
-          if ((Get-FileHash -Algorithm SHA256 -Path setup.exe).Hash -ne "e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78") {
-            throw "Installer checksum mismatch"
-          }
           $homeDir = Join-Path $env:LOCALAPPDATA "Programs\JobPilot AI"
-          $exe = Join-Path $homeDir "runtime\JobPilot AI.exe"
           $profileDir = Join-Path $env:APPDATA "JobPilot AI"
-          $database = Join-Path $profileDir "jobpilot.sqlite"
-          $keyFile = Join-Path $profileDir "storage.key"
           $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\JobPilot AI.lnk"
           $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
           foreach ($item in @($homeDir, $profileDir, $shortcut, $registration)) {
             if (Test-Path $item) { throw "Requires a fresh Windows runner" }
           }
       - name: Set up Microsoft's x64 WinGet client
-        if: inputs.method != 'installer'
+        if: matrix.check != 'installer'
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -64,7 +68,7 @@ jobs:
           if ($LASTEXITCODE) { throw "WinGet unavailable" }
           Add-Content -Path $env:GITHUB_PATH -Value $packagePath
       - name: Validate all three files with WinGet
-        if: inputs.method == 'manifest' || inputs.method == 'manifest-download'
+        if: matrix.check == 'manifest' || matrix.check == 'manifest-download'
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -80,12 +84,17 @@ jobs:
             Invoke-WebRequest -Uri "$base/$name" -OutFile (Join-Path $dir $name)
           }
           $info = Get-Content (Join-Path $dir "$id.installer.yaml") -Raw
-          if (!$info.Contains('InstallerUrl: https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe') -or !$info.ToLowerInvariant().Contains('installersha256: e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78')) { throw "Unexpected installer" }
+          $urls = [regex]::Matches($info, '(?m)^\s*InstallerUrl:\s*(\S+)\s*$')
+          $hashes = [regex]::Matches($info, '(?m)^\s*InstallerSha256:\s*(\S+)\s*$')
+          if ($urls.Count -ne 1 -or $urls[0].Groups[1].Value -cne 'https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe' -or
+              $hashes.Count -ne 1 -or $hashes[0].Groups[1].Value -ne 'e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78') {
+            throw "Unexpected installer URL or SHA-256"
+          }
           winget validate --manifest $dir.FullName
           if ($LASTEXITCODE) { throw "WinGet validation failed" }
           Write-Output "WinGet manifest validated for commit $commit"
       - name: Download using the WinGet manifest and verify the exact release
-        if: inputs.method == 'manifest-download'
+        if: matrix.check == 'manifest-download'
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -105,66 +114,62 @@ jobs:
             throw "WinGet must select exactly the published Windows installer"
           }
           Write-Output "WinGet selected the release EXE and the SHA-256 matches."
-          Add-Content $env:GITHUB_ENV "JOBPILOT_MANIFEST_EXE=$($files[0].FullName)"
-      - name: Install JobPilot AI
+          $file = $files[0].FullName
+          $signature = (Get-AuthenticodeSignature -FilePath $file).Status
+          $zone = Get-Content -LiteralPath $file -Stream Zone.Identifier -ErrorAction SilentlyContinue | Where-Object { $_ -match '^ZoneId=[0-9]+$' }
+          Write-Output "Download metadata: $signature $zone"
+          if ($signature -eq 'NotSigned') {
+            Add-Content $env:GITHUB_STEP_SUMMARY 'This beta is unsigned. Windows may ask for confirmation before starting setup.'
+          }
+          Add-Content $env:GITHUB_STEP_SUMMARY 'WinGet validated all three files and selected the expected Windows x64 installer. The SHA-256 matched. This job checks the download only. The public WinGet install is a separate test.'
+
+      - name: Install the standalone release EXE
+        if: matrix.check == 'installer'
         timeout-minutes: 3
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          $inputs = (Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json).inputs
-          $id = 'JobPilot.JobPilotAI'
-          if ($inputs.method -in 'installer', 'manifest-download') {
-            $path = if ($inputs.method -eq 'installer') { '.\setup.exe' } else { $env:JOBPILOT_MANIFEST_EXE }
-            if (!$path -or (Get-FileHash $path).Hash -ne 'e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78') { throw "Unexpected setup file" }
-            Write-Output "Testing the standalone EXE directly ($($inputs.method))."
-            $setup = Start-Process -FilePath $path -ArgumentList "/S" -Wait -PassThru
-            if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
-          } elseif ($inputs.method -eq 'manifest') {
-            $dir = Join-Path $env:RUNNER_TEMP 'jobpilot-manifest'
-            winget settings --enable LocalManifestFiles
-            if ($LASTEXITCODE) { throw "Cannot enable local manifest installation on this VM" }
-            try {
-              # Diagnostic tracing on a fresh test VM. No interaction with Windows dialogs.
-              $channel = 'Microsoft-Windows-SmartScreen/Debug'
-              $since = Get-Date
-              $trace = Get-WinEvent -ListLog $channel -ErrorAction SilentlyContinue
-              if ($trace -and !$trace.IsEnabled) {
-                wevtutil sl $channel /e:true
-                Write-Host "Diagnostic logging status" $LASTEXITCODE
-              }
-              $cli = (Get-Command winget.exe).Source
-              $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--silent', '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
-              if (!$install.WaitForExit(30000)) {
-                $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)")
-                Write-Host "WinGet children:" $children.Count $children.Name
-                Get-Process -Name 'winget','*SmartScreen*','JobPilot*','consent' -ErrorAction SilentlyContinue | Format-Table Name,MainWindowTitle,StartTime
-                $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
-                Write-Output "Registered by the installer: $(Test-Path $reg)"
-                if ($trace) {
-                  Get-WinEvent -FilterHashtable @{ LogName=$channel; StartTime=$since } -Oldest -ErrorAction SilentlyContinue | Select-Object -Last 25 | ForEach-Object {
-                    Write-Host "SmartScreen event" $_.Id $_.TaskDisplayName $_.OpcodeDisplayName
-                    ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object {
-                      if ($_.Name -match 'Result|Disposition|Reputation|Decision|Rating|State|Action|Status|Threat|Reason|Policy|Verdict|Response|CheckType|Prompt|UIType|Error|Warning' -and $_.'#text' -match '^[a-zA-Z0-9 .,()_-]{1,90}$') {
-                        Write-Host $_.Name $_.'#text'
-                      }
-                    }
-                  }
-                }
-                $logs = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
-                Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
-                  Get-Content $_.FullName -Tail 90 | Select-String 'Installer args|ShellExecute|Starting:|Waiting|[Ee]rror|elevation|mutex'
-                }
-                if (!$install.WaitForExit(35000)) { throw "WinGet did not complete the local manifest install." }
-              }
-              if ($install.ExitCode -ne 0) { throw "Local manifest install failed ($($install.ExitCode))" }
-            } finally {
-              winget settings --disable LocalManifestFiles
+          Invoke-WebRequest -Uri "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe" -OutFile "setup.exe"
+          if ((Get-FileHash -Algorithm SHA256 -Path setup.exe).Hash -ne "e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78") {
+            throw "Installer checksum mismatch"
+          }
+          $setup = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
+      - name: Install through WinGet using the submitted local manifest
+        if: matrix.check == 'manifest'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:RUNNER_TEMP 'jobpilot-manifest'
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw "Cannot enable local manifests on this VM" }
+          try {
+            $cli = (Get-Command winget.exe).Source
+            $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--silent', '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
+            if (!$install.WaitForExit(90000)) {
+              $install.Refresh()
+              $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($install.Id)")
+              $reg = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI'
+              Write-Host "WinGet window:" $install.MainWindowTitle
+              Write-Host "Children:" $children.Count "Registered:" (Test-Path $reg)
+              throw "Local WinGet install timed out before completion. Manual inspection required. No prompts were accepted."
             }
-          } elseif ($inputs.method -eq 'catalog') {
-            winget install --id $id --exact --source winget --scope user --silent --disable-interactivity
-            if ($LASTEXITCODE) { throw "Public WinGet install failed" }
-          } else { throw "Unknown test method" }
+            if ($install.ExitCode -ne 0) { throw "Local manifest install failed ($($install.ExitCode))" }
+          } finally {
+            winget settings --disable LocalManifestFiles
+          }
+      - name: Install through the public WinGet catalog
+        if: matrix.check == 'catalog'
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $id = 'JobPilot.JobPilotAI'
+          winget install --id $id --exact --source winget --disable-interactivity
+          if ($LASTEXITCODE) { throw "Public WinGet install failed ($LASTEXITCODE)" }
       - name: Verify version, launch twice and uninstall
+        if: matrix.check != 'manifest-download'
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -176,13 +181,17 @@ jobs:
           $keyFile = Join-Path $profileDir "storage.key"
           $shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\JobPilot AI.lnk"
           $registration = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
-          $inputs = (Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json).inputs
           $id = 'JobPilot.JobPilotAI'
           if (!(Test-Path $exe) -or !(Test-Path $shortcut)) { throw "Install failed" }
-          if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.1") { throw "Incorrect installed version" }
-          $mode = switch ($inputs.method) {
+          $entry = Get-ItemProperty $registration
+          if ($entry.DisplayVersion -ne "2.5.1" -or $entry.DisplayName -ne 'JobPilot AI' -or $entry.Publisher -ne 'JobPilot AI') {
+            throw "Installed package does not match the WinGet listing"
+          }
+          if ($entry.QuietUninstallString -ne ('"' + (Join-Path $homeDir 'Uninstall.exe') + '" /S')) {
+            throw "Unexpected silent uninstall command"
+          }
+          $mode = switch ($env:TEST_METHOD) {
             'installer' { 'Direct EXE' }
-            'manifest-download' { 'WinGet download followed by a direct EXE install' }
             'manifest' { 'WinGet install from local manifest' }
             'catalog' { 'WinGet install from public catalog' }
           }
@@ -200,8 +209,8 @@ jobs:
               Write-Host "JobPilot main window title [$($instance.MainWindowTitle)], responsive $($instance.Responding), database $(Test-Path $database), key $(Test-Path $keyFile)"
               if ($instance.MainWindowTitle -ne 'JobPilot AI' -or !$instance.Responding -or !(Test-Path $keyFile)) {
                 Get-Content "$env:RUNNER_TEMP\app-stderr.log" -Tail 20
-              Add-Type -AssemblyName UIAutomationTypes
-              Add-Type -AssemblyName UIAutomationClient
+                Add-Type -AssemblyName UIAutomationTypes
+                Add-Type -AssemblyName UIAutomationClient
                 $root = [System.Windows.Automation.AutomationElement]::RootElement
                 $filter = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $instance.Id)
                 $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $filter)
@@ -244,6 +253,3 @@ jobs:
           if (!(Test-Path $database) -or !(Test-Path $keyFile)) { throw "Workspace unexpectedly removed" }
           Write-Output "Uninstall verified. Local workspace preserved on this disposable VM."
           Add-Content $env:GITHUB_STEP_SUMMARY "**$mode** passed for $id 2.5.1. Verified installation, two launches and uninstall."
-          if ($inputs.method -eq 'manifest-download') {
-            Add-Content $env:GITHUB_STEP_SUMMARY 'This checks the WinGet download and standalone installer separately. It does not verify winget install.'
-          }

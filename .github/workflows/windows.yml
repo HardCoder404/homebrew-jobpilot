@@ -6,7 +6,7 @@ on:
         description: How to install JobPilot on the disposable Windows VM
         type: choice
         default: installer
-        options: [installer, manifest, catalog]
+        options: [installer, manifest-download, manifest, catalog]
       manifest_commit:
         description: Full commit SHA from the publisher's WinGet fork for a manifest test
         type: string
@@ -64,7 +64,7 @@ jobs:
           if ($LASTEXITCODE) { throw "WinGet unavailable" }
           Add-Content -Path $env:GITHUB_PATH -Value $packagePath
       - name: Validate all three files with WinGet
-        if: inputs.method == 'manifest'
+        if: inputs.method == 'manifest' || inputs.method == 'manifest-download'
         timeout-minutes: 2
         shell: pwsh
         run: |
@@ -84,6 +84,28 @@ jobs:
           winget validate --manifest $dir.FullName
           if ($LASTEXITCODE) { throw "WinGet validation failed" }
           Write-Output "WinGet manifest validated for commit $commit"
+      - name: Download using the WinGet manifest and verify the exact release
+        if: inputs.method == 'manifest-download'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:RUNNER_TEMP 'jobpilot-manifest'
+          $downloads = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'jobpilot-download')
+          winget settings --enable LocalManifestFiles
+          if ($LASTEXITCODE) { throw "Cannot enable local manifests on this VM" }
+          try {
+            winget download --manifest $dir --architecture x64 --download-directory $downloads.FullName --disable-interactivity
+            if ($LASTEXITCODE) { throw "WinGet download failed ($LASTEXITCODE)" }
+          } finally {
+            winget settings --disable LocalManifestFiles
+          }
+          $files = @(Get-ChildItem $downloads.FullName -Filter '*.exe' -File -Recurse)
+          if ($files.Count -ne 1 -or (Get-FileHash $files[0].FullName).Hash -ne 'e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78') {
+            throw "WinGet must select exactly the published Windows installer"
+          }
+          Write-Output "WinGet selected the release EXE and the SHA-256 matches."
+          Add-Content $env:GITHUB_ENV "JOBPILOT_MANIFEST_EXE=$($files[0].FullName)"
       - name: Install JobPilot AI
         timeout-minutes: 3
         shell: pwsh
@@ -91,8 +113,11 @@ jobs:
           $ErrorActionPreference = "Stop"
           $inputs = (Get-Content -Raw $env:GITHUB_EVENT_PATH | ConvertFrom-Json).inputs
           $id = 'JobPilot.JobPilotAI'
-          if ($inputs.method -eq 'installer') {
-            $setup = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -Wait -PassThru
+          if ($inputs.method -in 'installer', 'manifest-download') {
+            $path = if ($inputs.method -eq 'installer') { '.\setup.exe' } else { $env:JOBPILOT_MANIFEST_EXE }
+            if (!$path -or (Get-FileHash $path).Hash -ne 'e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78') { throw "Unexpected setup file" }
+            Write-Output "Testing the standalone EXE directly ($($inputs.method))."
+            $setup = Start-Process -FilePath $path -ArgumentList "/S" -Wait -PassThru
             if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
           } elseif ($inputs.method -eq 'manifest') {
             $dir = Join-Path $env:RUNNER_TEMP 'jobpilot-manifest'
@@ -151,7 +176,13 @@ jobs:
           $id = 'JobPilot.JobPilotAI'
           if (!(Test-Path $exe) -or !(Test-Path $shortcut)) { throw "Install failed" }
           if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.1") { throw "Incorrect installed version" }
-          Write-Output "Verified $($inputs.method) install of $id 2.5.1"
+          $mode = switch ($inputs.method) {
+            'installer' { 'Direct EXE' }
+            'manifest-download' { 'WinGet download followed by a direct EXE install' }
+            'manifest' { 'WinGet install from local manifest' }
+            'catalog' { 'WinGet install from public catalog' }
+          }
+          Write-Output "$mode verified for $id 2.5.1"
           Write-Output "Per-user installation and Start menu entry verified"
           function Test-JobPilotLaunch {
             $instance = Start-Process -FilePath $exe -PassThru -ArgumentList "--enable-logging=stderr" -RedirectStandardError "$env:RUNNER_TEMP\app-stderr.log"
@@ -208,3 +239,7 @@ jobs:
           }
           if (!(Test-Path $database) -or !(Test-Path $keyFile)) { throw "Workspace unexpectedly removed" }
           Write-Output "Uninstall verified. Local workspace preserved on this disposable VM."
+          Add-Content $env:GITHUB_STEP_SUMMARY "**$mode** passed for $id 2.5.1. Verified installation, two launches and uninstall."
+          if ($inputs.method -eq 'manifest-download') {
+            Add-Content $env:GITHUB_STEP_SUMMARY 'This checks the WinGet download and standalone installer separately. It does not verify winget install.'
+          }

@@ -25,7 +25,7 @@ brew install --cask hardcoder404/jobpilot/jobpilot-ai
 
 ### First application
 
-1. Enter your details or import your PDF résumé. Check your contact details, experience, links, salary, roles and locations. Select platforms and daily limits. You can finish without pairing Chrome.
+1. Enter your details or import your PDF resume. Check your contact details, experience, links, salary, roles and locations. Select platforms and daily limits. You can finish without pairing Chrome.
 2. In **Jobs**, choose a platform and open it in your default browser. Sign in there. Copy the listing details into **Check a job listing**. Use the original date and the direct vacancy URL.
 3. Open the match in **Applications**. Review your draft. Before submitting on the site, check your account and choose **Save manual slot**. This records a local hold and sends nothing.
 4. Submit once on the website. Wait for any undo period to end. Enter the listing URL, account email and job or receipt reference in JobPilot. Leave an uncertain submission on hold.
@@ -36,6 +36,6 @@ The eight guided platforms are Wellfound, Naukri, Instahyre, Cutshort, Hirist, F
 
 Use a separate operating system account for each applicant. Profile data, drafts and application history are stored locally. Opening a link sends the search or vacancy address to your browser and the chosen job site. The receiving website handles information you enter there. Optional AI features require separate setup. Keep exported data private.
 
-To remove saved data, use **Settings → AI & data** before uninstalling. Keep your original résumé and separate exports secure. Remove the app from Applications, use `brew uninstall --cask jobpilot-ai` for a Homebrew install, or use Windows Installed apps. Uninstalling alone preserves your workspace.
+To remove saved data, use **Settings → AI & data** before uninstalling. Keep your original resume and separate exports secure. Remove the app from Applications, use `brew uninstall --cask jobpilot-ai` for a Homebrew install, or use Windows Installed apps. Uninstalling alone preserves your workspace.
 
-This repository contains the download page, installation instructions and Homebrew cask. Report issues without including résumés, application messages, account details or credentials.
+This repository contains the download page, installation instructions and Homebrew cask. Report issues without including resumes, application messages, account details or credentials.

@@ -33,15 +33,28 @@ jobs:
           if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.0") { throw "Incorrect installed version" }
           Write-Output "Per-user installation and Start menu entry verified"
           function Test-JobPilotLaunch {
-            $instance = Start-Process -FilePath $exe -PassThru
+            $instance = Start-Process -FilePath $exe -PassThru -ArgumentList "--enable-logging=stderr" -RedirectStandardError "$env:RUNNER_TEMP\app-stderr.log"
             try {
-              for ($i = 0; $i -lt 60; $i++) {
+              for ($i = 0; $i -lt 30; $i++) {
                 Start-Sleep -Seconds 1
                 $instance.Refresh()
                 if ($instance.HasExited) { throw "Early process exit" }
                 if ($instance.MainWindowTitle -eq 'JobPilot AI' -and (Test-Path $database) -and (Test-Path $keyFile)) { break }
               }
-              if ($instance.MainWindowTitle -ne 'JobPilot AI' -or !$instance.Responding) { throw "Desktop window did not open" }
+              Write-Host "JobPilot main window title [$($instance.MainWindowTitle)], responsive $($instance.Responding), database $(Test-Path $database), key $(Test-Path $keyFile)"
+              if ($instance.MainWindowTitle -ne 'JobPilot AI' -or !$instance.Responding -or !(Test-Path $keyFile)) {
+                Get-Content "$env:RUNNER_TEMP\app-stderr.log" -Tail 20
+                Add-Type -AssemblyName UIAutomationClient
+                $root = [System.Windows.Automation.AutomationElement]::RootElement
+                $filter = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $instance.Id)
+                $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $filter)
+                foreach ($window in $windows) {
+                  Write-Host "Application window" $window.Current.Name
+                  $elements = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
+                  $elements | Select-Object -First 12 | ForEach-Object { Write-Host $_.Current.Name }
+                }
+                throw "Desktop window did not open"
+              }
               if ((Get-Item $database).Length -lt 1) { throw "No local database" }
               $ref = (Get-Content -Raw $keyFile).Trim()
               if ($ref -notmatch '^storage-[a-f0-9]{40}$') { throw "Missing key reference" }

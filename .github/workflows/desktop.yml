@@ -1,0 +1,473 @@
+name: Test desktop installers
+run-name: "Desktop 2.5.1 · ${{ inputs.suite }}"
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        description: Clean installation and upgrade checks
+        options: [all, mac, windows, dmg, brew, upgrade]
+        default: all
+permissions: {}
+jobs:
+  desktop:
+    name: ${{ matrix.route }} on ${{ matrix.image }}
+    if: github.event.repository.private == false
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { route: dmg, image: macos-15 }
+          - { route: brew, image: macos-15 }
+          - { route: upgrade, image: macos-15 }
+          - { route: windows, image: windows-2025 }
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 14
+    env:
+      ROUTE: ${{ matrix.route }}
+      TARGET: "2.5.1"
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_ANALYTICS: 1
+    steps:
+      - name: Choose tests
+        shell: bash
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: |
+          if [[ "$SUITE" = all || "$SUITE" = "$ROUTE" || ("$SUITE" = mac && "$ROUTE" != windows) ]]; then
+            echo "SELECTED=yes" >> "$GITHUB_ENV"
+          fi
+      - name: Download public installers and verify pinned SHA-256 values
+        if: env.SELECTED == 'yes'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" = Windows ]]; then
+            cd "$(cygpath -u "$PUBLIC")"
+            mkdir JobPilotCheck
+            cd JobPilotCheck
+          fi
+          fetch() {
+            local name="JobPilot-AI-$1-$2"
+            curl --fail --location --silent --show-error --retry 2 --output "$name" "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v$1/$name"
+            if [[ "$RUNNER_OS" = Windows ]]; then echo "$3  $name" | sha256sum -c -; else echo "$3  $name" | shasum -a 256 -c -; fi
+          }
+          if [[ "$ROUTE" = windows ]]; then
+            fetch 2.5.0 x64-Setup.exe 8cf9062668889a3e673592a223108933ec1b7f08c292d96ee8724377fc6c62e0
+            fetch "$TARGET" x64-Setup.exe e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78
+          else
+            test "$(uname -m)" = arm64
+            if [[ "$ROUTE" = upgrade ]]; then
+              fetch 2.5.0 arm64.dmg e2b72e212702fc2518bd6b26dcd9b1c55b3b223a82c71c940fd4b5ed34d8a582
+            fi
+            fetch "$TARGET" arm64.dmg 63e4779b6ec509753f8e8dc911ac6bfcc6e66852b5300384b277182db82c0783
+          fi
+      - name: Prepare offline checks with generated data
+        if: env.SELECTED == 'yes'
+        shell: bash
+        run: |
+          set -eu
+          if [[ "$RUNNER_OS" = Windows ]]; then cd "$(cygpath -u "$PUBLIC")"/JobPilotCheck; fi
+          npm install --no-audit --no-fund --ignore-scripts --no-save playwright-core@1.65.1
+          cat > verify.cjs <<'NODE'
+          // Runs only on fresh GitHub-hosted machines. All data is generated here.
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const os = require("node:os");
+          const { execFileSync, spawnSync } = require("node:child_process");
+          const { strict: assert } = require("node:assert");
+          const { setTimeout: delay } = require("node:timers/promises");
+          const [route, target] = process.argv.slice(2);
+          const win = process.platform === "win32";
+          const home = os.homedir();
+          const join = path.join;
+          assert.match(target, /^\d+\.\d+\.\d+$/);
+          assert.equal(process.arch, win ? "x64" : "arm64");
+          if (win) {
+            assert.equal(route, "windows");
+            assert.equal(os.userInfo().username.toLowerCase(), "jobpilotcheck");
+            assert(
+              !execFileSync("whoami", ["/groups"], { encoding: "utf8" }).includes(
+                "S-1-5-32-544",
+              ),
+            );
+            process.env.PLAYWRIGHT_BROWSERS_PATH = path.resolve("browsers");
+            console.log("Verified standard Windows account");
+          } else {
+            assert.equal(process.platform, "darwin");
+            assert.equal(process.env.RUNNER_ENVIRONMENT, "github-hosted");
+            assert(["dmg", "brew", "upgrade"].includes(route));
+          }
+          const { _electron, chromium } = require("playwright-core");
+          const data = win
+            ? join(process.env.APPDATA, "JobPilot AI")
+            : join(home, "Library/Application Support/JobPilot AI");
+          const app = win
+            ? join(process.env.LOCALAPPDATA, "Programs/JobPilot AI")
+            : "/Applications/JobPilot AI.app";
+          const exe = join(
+            app,
+            win ? "runtime/JobPilot AI.exe" : "Contents/MacOS/JobPilot AI",
+          );
+          const folder = join(
+            app,
+            win ? "runtime/resources/app/out" : "Contents/Resources/app/out",
+          );
+          const shortcut =
+            win &&
+            join(
+              process.env.APPDATA,
+              "Microsoft/Windows/Start Menu/Programs/JobPilot AI.lnk",
+            );
+          const root = fs.mkdtempSync(join(os.tmpdir(), "jobpilot-ci-"));
+          const sample = join(root, "Sample.pdf");
+          const cask = "hardcoder404/jobpilot/jobpilot-ai";
+          const ext = "ilhaebogbjjlofckdjipfhgnlpgffhlg";
+          const account = "candidate@example.org";
+          const run = (bin, ...args) =>
+            execFileSync(bin, args, { timeout: 150000, stdio: "inherit" });
+          let proc, browser, call;
+          async function until(check, label) {
+            for (let n = 0; n < 120; n++) {
+              if (await check()) return;
+              await delay(250);
+            }
+            throw Error("Timeout waiting for " + label);
+          }
+          function install(version) {
+            console.log("Installing", route, version);
+            if (win) {
+              run(path.resolve("JobPilot-AI-" + version + "-x64-Setup.exe"), "/S");
+              assert(fs.existsSync(shortcut));
+            } else if (route === "brew") {
+              run("brew", "install", "--cask", cask);
+            } else {
+              const mount = join(root, "mount");
+              fs.mkdirSync(mount, { recursive: true });
+              run(
+                "hdiutil",
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-verify",
+                "-mountpoint",
+                mount,
+                "JobPilot-AI-" + version + "-arm64.dmg",
+              );
+              try {
+                run("ditto", join(mount, "JobPilot AI.app"), app);
+              } finally {
+                run("hdiutil", "detach", mount);
+              }
+            }
+            assert(fs.existsSync(exe));
+            if (!win) {
+              run("codesign", "--verify", "--deep", "--strict", app);
+              const assessment = spawnSync(
+                "spctl",
+                ["--assess", "--type", "execute", "--verbose", app],
+                { encoding: "utf8" },
+              );
+              console.log(
+                "macOS policy assessment",
+                assessment.status,
+                assessment.stderr.trim(),
+              );
+              if (assessment.status !== 0)
+                console.log(
+                  "::warning::Gatekeeper does not approve this ad hoc build. Downloads may be blocked.",
+                );
+            }
+          }
+          async function remove() {
+            if (win) run(join(app, "Uninstall.exe"), "/S");
+            else if (route === "brew") run("brew", "uninstall", "--cask", cask);
+            else fs.rmSync(app, { recursive: true });
+            await until(
+              () => !fs.existsSync(exe) && (!win || !fs.existsSync(shortcut)),
+              "uninstall",
+            );
+            for (const name of ["storage.key", "jobpilot.sqlite"])
+              assert(fs.existsSync(join(data, name)));
+            console.log("Removed app. Local data remains.");
+          }
+          function writePDF() {
+            const body =
+              "BT /F1 11 Tf 50 730 Td 16 TL (Sample User) Tj T* (" +
+              account +
+              ") Tj T* (Built web applications and REST APIs with React, Node.js, Python and SQL.) Tj T* (Improved search and testing for a software team.) Tj ET";
+            const objects = [
+              "<< /Type /Catalog /Pages 2 0 R >>",
+              "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+              "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+              "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+              "<< /Length " + body.length + " >>\nstream\n" + body + "\nendstream",
+            ];
+            let content = "%PDF-1.4\n",
+              table = "xref\n0 6\n0000000000 65535 f \n";
+            for (const [i, line] of objects.entries()) {
+              table += String(content.length).padStart(10, "0") + " 00000 n \n";
+              content += i + 1 + " 0 obj\n" + line + "\nendobj\n";
+            }
+            fs.writeFileSync(
+              sample,
+              content +
+                table +
+                "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" +
+                content.length +
+                "\n%%EOF\n",
+            );
+          }
+          async function launch(version, other = false) {
+            console.log(
+              "Launching",
+              version,
+              other ? "separate workspace" : "default workspace",
+            );
+            const dir = other ? join(root, "second") : data;
+            proc = await _electron.launch({
+              executablePath: exe,
+              args: other ? ["--user-data-dir=" + dir] : [],
+              timeout: 45000,
+            });
+            assert.equal(await proc.evaluate(({ app }) => app.getVersion()), version);
+            const actual = await proc.evaluate(({ app }) => app.getPath("userData"));
+            assert.equal(
+              path.resolve(actual).toLowerCase(),
+              path.resolve(dir).toLowerCase(),
+            );
+            const window = await proc.firstWindow({ timeout: 25000 });
+            await window.locator("main h1").first().waitFor({ timeout: 20000 });
+            call = async (cmd, x = {}) => {
+              const result = await window.evaluate(
+                ([command, params]) => window.pilot.call(command, params),
+                [cmd, x],
+              );
+              if (result.error) throw Error(cmd + " " + result.error);
+              return result.data;
+            };
+            const s = await call("state");
+            assert(s.dry && !s.scheduled && !s.companionSubmit && !s.connected);
+            return s;
+          }
+          function checkEmpty(s) {
+            assert(
+              s.setup.step === 0 &&
+                !s.profile.email &&
+                !s.resume &&
+                !s.jobs.length &&
+                !s.browser.paired,
+            );
+          }
+          async function setup() {
+            writePDF();
+            // Supply only the file selection. The shipped PDF reader and setup flow run as installed.
+            await proc.evaluate(({ dialog }, file) => {
+              dialog.showOpenDialog = async () => ({
+                canceled: false,
+                filePaths: [file],
+              });
+            }, sample);
+            await call("setupResume");
+            const first = await call("state");
+            assert.equal(first.setup.suggestions.profile.email, account);
+            await call("setupNext", {
+              step: 1,
+              reviewed: true,
+              profile: {
+                name: "Sample User",
+                email: account,
+                experience: 2,
+                minSalary: 8,
+              },
+            });
+            await call("setupNext", {
+              step: 2,
+              roles: ["Software Engineer"],
+              skills: ["React", "Python", "SQL"],
+              locations: ["Mumbai"],
+            });
+            const sites = first.sites.map(({ name }) => ({
+              name,
+              limit: 1,
+              enabled: name === "Naukri",
+            }));
+            await call("setupNext", { step: 3, sites });
+            await call("setupNext", { step: 4 });
+            const s = await call("state");
+            await call("track", {
+              n: "Naukri",
+              row: {
+                title: "Software Engineer",
+                company: "Sample Studio",
+                url: "https://www.naukri.com/job-listings-sample-software-engineer-000000000001",
+                posted: s.today,
+                location: "Mumbai",
+                employment: "Full time",
+                experience: "1-3 years",
+                salary: "10-12 LPA",
+                description:
+                  "Build and test Python services and React applications backed by SQL. Full-time software engineering with 1-3 years of experience.",
+              },
+            });
+            fs.unlinkSync(sample);
+            console.log("Setup, PDF extraction and local history verified");
+          }
+          async function restored(s) {
+            assert.equal(s.setup.step, -1);
+            assert.equal(s.profile.email, account);
+            assert.equal(s.jobs.length, 1);
+            assert.equal(s.jobs[0].company, "Sample Studio");
+            assert.equal(s.jobs[0].status, "SHORTLISTED");
+            assert(s.resume);
+            await call("checkResume");
+            console.log("Verified managed resume, profile and saved job");
+          }
+          async function stopBrowser() {
+            if (browser) {
+              await browser.close();
+              browser = null;
+            }
+          }
+          async function stop() {
+            await stopBrowser();
+            if (proc) {
+              await proc.close();
+              proc = null;
+            }
+          }
+          async function popup(profile) {
+            const dir = join(root, profile);
+            const extension = join(folder, "extension");
+            if (!win) {
+              const hosts = join(dir, "NativeMessagingHosts");
+              const host = "in.jobpilot.companion.json";
+              fs.mkdirSync(hosts, { recursive: true });
+              const source = join(
+                home,
+                "Library/Application Support/Google/Chrome/NativeMessagingHosts",
+                host,
+              );
+              const manifest = JSON.parse(fs.readFileSync(source));
+              assert.deepEqual(manifest.allowed_origins, [
+                "chrome-extension://" + ext + "/",
+              ]);
+              assert.equal(manifest.path, join(folder, "bridge"));
+              fs.copyFileSync(source, join(hosts, host));
+            }
+            browser = await chromium.launchPersistentContext(dir, {
+              executablePath: chromium.executablePath(),
+              offline: true,
+              headless: true,
+              args: [
+                "--disable-extensions-except=" + extension,
+                "--load-extension=" + extension,
+                "--no-first-run",
+                "--disable-background-networking",
+              ],
+            });
+            const p = await browser.newPage();
+            p.setDefaultTimeout(18000);
+            await p.goto("chrome-extension://" + ext + "/popup.html");
+            return p;
+          }
+          async function connect() {
+            await call("companionSetup");
+            let p = await popup("one");
+            const code = p.locator("#pairCode").filter({ hasText: /^\d{6}$/ });
+            await code.waitFor();
+            await call("pairChrome", { code: await code.innerText() });
+            await until(async () => (await call("state")).connected, "paired connection");
+            await stopBrowser();
+            await until(async () => !(await call("state")).connected, "disconnect");
+            p = await popup("two");
+            await p.getByText("Open JobPilot AI, then refresh.").waitFor();
+            await delay(2000);
+            assert(!(await call("state")).connected);
+            assert.equal(await p.locator("#pairCode").innerText(), "");
+            await stopBrowser();
+            console.log("Paired Companion and rejected an unrelated browser profile");
+          }
+          async function test() {
+            assert(
+              !fs.existsSync(data) && !fs.existsSync(app),
+              "Requires a clean runner",
+            );
+            const upgrade = win || route === "upgrade";
+            const initial = upgrade ? "2.5.0" : target;
+            install(initial);
+            checkEmpty(await launch(initial));
+            await setup();
+            await stop();
+            await restored(await launch(initial));
+            await stop();
+            if (upgrade) {
+              if (!win) fs.rmSync(app, { recursive: true });
+              install(target);
+              await restored(await launch(target));
+              await stop();
+              console.log("Upgrade verified");
+            }
+            await remove();
+            install(target);
+            await restored(await launch(target));
+            await stop();
+            console.log("Reinstall verified");
+            checkEmpty(await launch(target, true));
+            await stop();
+            console.log("Separate workspace starts empty");
+            await restored(await launch(target));
+            await connect();
+            await stop();
+            const paired = await launch(target);
+            assert(paired.browser.paired);
+            const p = await popup("one");
+            await until(
+              async () => (await call("state")).connected,
+              "original profile after restart",
+            );
+            await p.getByText("Dry run · inspection only").waitFor();
+            await stop();
+            await remove();
+            console.log("PASS " + route);
+          }
+          test()
+            .finally(stop)
+            .catch((e) => {
+              console.error(e);
+              process.exitCode = 1;
+            });
+          NODE
+          node --check verify.cjs
+      - name: Test the Mac app on a fresh Apple silicon runner
+        if: env.SELECTED == 'yes' && runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node node_modules/playwright-core/cli.js install --no-shell chromium
+          node verify.cjs "$ROUTE" "$TARGET"
+      - name: Test Windows x64 as a standard user
+        if: env.SELECTED == 'yes' && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $work = 'C:\Users\Public\JobPilotCheck'
+          Set-Location $work
+          $env:PLAYWRIGHT_BROWSERS_PATH = "$work\browsers"
+          node node_modules/playwright-core/cli.js install --no-shell chromium
+          if ($LASTEXITCODE) { throw "Browser setup failed" }
+          $name = 'JobPilotCheck'
+          $pw = ConvertTo-SecureString ("Aa7!" + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))) -AsPlainText -Force
+          $account = New-LocalUser -Name $name -Password $pw
+          try {
+            if (!(Get-LocalGroupMember Users | Where-Object { $_.SID -eq $account.SID })) { Add-LocalGroupMember Users $account }
+            if (Get-LocalGroupMember Administrators | Where-Object { $_.SID -eq $account.SID }) { throw "Admin membership" }
+            $cred = [pscredential]::new("$env:COMPUTERNAME\$name",$pw)
+            $p = Start-Process -FilePath (Get-Command node.exe).Source -Credential $cred -LoadUserProfile -WorkingDirectory $work -ArgumentList @('verify.cjs','windows',$env:TARGET) -RedirectStandardOutput "$work\result.log" -RedirectStandardError "$work\errors.log" -PassThru
+            if (!$p.WaitForExit(560000)) { throw 'Desktop test timed out' }
+            $p.WaitForExit()
+            Get-Content "$work\result.log","$work\errors.log"
+            if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$work\result.log" -Pattern '^PASS windows$')) { throw "Standard-user check failed" }
+          } finally {
+            Remove-LocalUser -SID $account.SID
+          }

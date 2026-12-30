@@ -1,8 +1,8 @@
 cask "jobpilot-ai" do
-  version "2.5.0"
-  sha256 "e2b72e212702fc2518bd6b26dcd9b1c55b3b223a82c71c940fd4b5ed34d8a582"
+  version "2.5.1"
+  sha256 "63e4779b6ec509753f8e8dc911ac6bfcc6e66852b5300384b277182db82c0783"
 
-  url "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-arm64.dmg"
+  url "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-arm64.dmg"
   name "JobPilot AI"
   desc "Match jobs, prepare applications and track receipts locally"
   homepage "https://github.com/HardCoder404/homebrew-jobpilot"

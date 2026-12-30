@@ -10,8 +10,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          Invoke-WebRequest -Uri "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-x64-Setup.exe" -OutFile "setup.exe"
-          if ((Get-FileHash -Algorithm SHA256 -Path setup.exe).Hash -ne "8cf9062668889a3e673592a223108933ec1b7f08c292d96ee8724377fc6c62e0") {
+          Invoke-WebRequest -Uri "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe" -OutFile "setup.exe"
+          if ((Get-FileHash -Algorithm SHA256 -Path setup.exe).Hash -ne "e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78") {
             throw "Installer checksum mismatch"
           }
       - name: Check clean install, launch, local storage, restart and uninstall
@@ -30,7 +30,7 @@ jobs:
           }
           $setup = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -Wait -PassThru
           if ($setup.ExitCode -ne 0 -or !(Test-Path $exe) -or !(Test-Path $shortcut)) { throw "Install failed" }
-          if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.0") { throw "Incorrect installed version" }
+          if ((Get-ItemProperty $registration).DisplayVersion -ne "2.5.1") { throw "Incorrect installed version" }
           Write-Output "Per-user installation and Start menu entry verified"
           function Test-JobPilotLaunch {
             $instance = Start-Process -FilePath $exe -PassThru -ArgumentList "--enable-logging=stderr" -RedirectStandardError "$env:RUNNER_TEMP\app-stderr.log"

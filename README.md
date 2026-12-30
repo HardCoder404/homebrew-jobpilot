@@ -1,4 +1,4 @@
-# JobPilot AI 2.5.0
+# JobPilot AI 2.5.1
 
 **[Download JobPilot AI for Mac or Windows →](https://hardcoder404.github.io/homebrew-jobpilot/)**
 
@@ -6,10 +6,10 @@ Check a job against your profile, draft a message and keep the receipt in one pl
 
 | Free beta | Download | Compatibility |
 | --- | --- | --- |
-| macOS | [Download the DMG](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-arm64.dmg) · 128 MiB | Apple silicon, M series |
-| Windows | [Download the installer](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/JobPilot-AI-2.5.0-x64-Setup.exe) · 154 MiB | x64, experimental |
+| macOS | [Download the DMG](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-arm64.dmg) · 128 MiB | Apple silicon, M series |
+| Windows | [Download the installer](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/JobPilot-AI-2.5.1-x64-Setup.exe) · 154 MiB | x64, experimental |
 
-[Release files](https://github.com/HardCoder404/homebrew-jobpilot/releases/tag/v2.5.0) · [SHA-256 checksums](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/SHA256SUMS)
+[Release files](https://github.com/HardCoder404/homebrew-jobpilot/releases/tag/v2.5.1) · [SHA-256 checksums](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.1/SHA256SUMS)
 
 **Before installing** — The Mac build has an ad hoc signature and is not notarized. The Windows installer is unsigned. Your operating system may warn or block installation. Keep security protections enabled. If your device blocks the app, stop and wait for a trusted build. The installers include the desktop runtime.
 

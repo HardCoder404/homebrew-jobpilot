@@ -45,13 +45,21 @@ jobs:
             $setup = Start-Process -FilePath ".\setup.exe" -ArgumentList "/S" -Wait -PassThru
             if ($setup.ExitCode -ne 0) { throw "Installer exited with $($setup.ExitCode)" }
           } else {
-            if (!(Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-              Add-AppxPackage -RegisterByFamilyName -MainPackage Microsoft.DesktopAppInstaller_8wekyb3d8bbwe -ErrorAction Continue
+            # The hosted image may contain an incomplete provisioned App Installer.
+            $source = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
+            $bundle = 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+            $deps = 'DesktopAppInstaller_Dependencies.zip'
+            Invoke-WebRequest "$source/$deps" -OutFile $deps
+            Invoke-WebRequest "$source/$bundle" -OutFile $bundle
+            if ((Get-FileHash $deps).Hash -ne '30201a7a84d2204ec2f22729794f86f726cde5c6f33437d1e54a2bc113b500a0' -or (Get-FileHash $bundle).Hash -ne 'b2e5161a4e767b18965712a709ddb1b9c01e277a315deb0e125637fa2e627a3c') {
+              throw "WinGet download mismatch"
             }
-            if (!(Get-Command winget.exe -ErrorAction SilentlyContinue) -or [version]((winget --version).TrimStart('v').Split('-')[0]) -lt [version]'1.28') {
-              Install-Module Microsoft.WinGet.Client -Repository PSGallery -Scope CurrentUser -Force
-              Repair-WinGetPackageManager -AllUsers -Latest
-            }
+            Expand-Archive $deps -DestinationPath dependencies
+            $x64 = @(Get-ChildItem -Recurse dependencies -File | Where-Object { $_.Extension -in '.appx','.msix' -and $_.FullName -match 'x64' })
+            if (!$x64) { throw "Missing x64 dependencies" }
+            Write-Output $x64.Name
+            Add-AppxPackage -Path (Resolve-Path $bundle) -DependencyPath $x64.FullName
+            $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
             winget --version
             if ($LASTEXITCODE) { throw "WinGet unavailable" }
             if ($inputs.method -eq 'manifest') {

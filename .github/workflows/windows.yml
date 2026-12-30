@@ -99,8 +99,20 @@ jobs:
             winget settings --enable LocalManifestFiles
             if ($LASTEXITCODE) { throw "Cannot enable local manifest installation on this VM" }
             try {
-              winget install --manifest $dir --silent --disable-interactivity
-              if ($LASTEXITCODE) { throw "Install from local manifest failed" }
+              $cli = (Get-Command winget.exe).Source
+              $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
+              if (!$install.WaitForExit(55000)) {
+                Write-Output "WinGet still running after 55 seconds."
+                Get-Process | Where-Object { $_.MainWindowTitle -or $_.Name -match 'winget|jobpilot|setup|smartscreen' } | Select-Object Name,MainWindowTitle,Responding | Format-Table
+                $logs = Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'
+                Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 2 | ForEach-Object {
+                  Get-Content $_.FullName -Tail 40 | Select-String 'Executing|Installer args|ShellExecute|install phase|JobPilot|Waiting|[Ee]rror|elevation|mutex'
+                }
+                $reg = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI"
+                Write-Output "Registered by the installer: $(Test-Path $reg)"
+                if (!$install.WaitForExit(30000)) { throw "WinGet did not return after install" }
+              }
+              if ($install.ExitCode -ne 0) { throw "Local manifest install failed ($($install.ExitCode))" }
             } finally {
               winget settings --disable LocalManifestFiles
             }

@@ -162,6 +162,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName UIAutomationClient
           Add-Type -AssemblyName UIAutomationTypes
+          Add-Type -Namespace InstallerTest -Name Dialog -MemberDefinition '
+            [System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+            public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+          '
           $setup = Start-Process -FilePath $env:CHECK_SETUP -PassThru
           $seen = $false
           $deadline = [DateTime]::UtcNow.AddSeconds(65)
@@ -177,8 +181,10 @@ jobs:
             $elements = $win.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
             foreach ($item in $elements) {
               if ($item.Current.AutomationId -eq '1' -and $item.Current.Name -match '^&?Close$' -and $item.Current.IsEnabled) {
-                # NSIS exposes Close but may not implement the UI Automation Invoke pattern.
-                if (!$setup.CloseMainWindow()) { throw 'Could not close completed setup' }
+                # NSIS handles the completed page's IDOK button separately from WM_CLOSE.
+                $button = [IntPtr]$item.Current.NativeWindowHandle
+                if ($button -eq [IntPtr]::Zero -or $item.Current.ProcessId -ne $setup.Id) { throw 'Unexpected Close control' }
+                if (![InstallerTest.Dialog]::PostMessage($setup.MainWindowHandle, 0x0111, [IntPtr]1, $button)) { throw 'Could not click Close' }
                 if (!$setup.WaitForExit(6000)) { throw 'Setup did not exit after Close' }
                 break
               }

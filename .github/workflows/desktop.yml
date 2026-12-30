@@ -21,6 +21,7 @@ jobs:
           - { route: brew, image: macos-15 }
           - { route: upgrade, image: macos-15 }
           - { route: windows, image: windows-2025 }
+          - { route: windows-clean, image: windows-2025 }
     runs-on: ${{ matrix.image }}
     timeout-minutes: 14
     env:
@@ -34,7 +35,7 @@ jobs:
         env:
           SUITE: ${{ inputs.suite }}
         run: |
-          if [[ "$SUITE" = all || "$SUITE" = "$ROUTE" || ("$SUITE" = mac && "$ROUTE" != windows) ]]; then
+          if [[ "$SUITE" = all || "$SUITE" = "$ROUTE" || ("$SUITE" = mac && "$RUNNER_OS" = macOS) || ("$SUITE" = windows && "$RUNNER_OS" = Windows) ]]; then
             echo "SELECTED=yes" >> "$GITHUB_ENV"
           fi
       - name: Download public installers and verify pinned SHA-256 values
@@ -52,8 +53,10 @@ jobs:
             curl --fail --location --silent --show-error --retry 2 --output "$name" "https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v$1/$name"
             if [[ "$RUNNER_OS" = Windows ]]; then echo "$3  $name" | sha256sum -c -; else echo "$3  $name" | shasum -a 256 -c -; fi
           }
-          if [[ "$ROUTE" = windows ]]; then
-            fetch 2.5.0 x64-Setup.exe 8cf9062668889a3e673592a223108933ec1b7f08c292d96ee8724377fc6c62e0
+          if [[ "$RUNNER_OS" = Windows ]]; then
+            if [[ "$ROUTE" = windows ]]; then
+              fetch 2.5.0 x64-Setup.exe 8cf9062668889a3e673592a223108933ec1b7f08c292d96ee8724377fc6c62e0
+            fi
             fetch "$TARGET" x64-Setup.exe e6ed1f8dac27c1e685085d508a89a5e30daf530c6e3b1ad097c0fa2ee1725b78
           else
             test "$(uname -m)" = arm64
@@ -83,7 +86,7 @@ jobs:
           assert.match(target, /^\d+\.\d+\.\d+$/);
           assert.equal(process.arch, win ? "x64" : "arm64");
           if (win) {
-            assert.equal(route, "windows");
+            assert(["windows", "windows-clean"].includes(route));
             assert.equal(os.userInfo().username.toLowerCase(), "jobpilotcheck");
             assert(
               !execFileSync("whoami", ["/groups"], { encoding: "utf8" }).includes(
@@ -152,11 +155,79 @@ jobs:
             }
             throw Error("Timeout waiting for " + label);
           }
-          function install(version) {
+          const registration = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\JobPilotAI`;
+          // The installer has only a progress page. Only invoke Close on that
+          // installer's completed window. Never interact with OS security dialogs.
+          const interactiveTest = String.raw`
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+          $setup = Start-Process -FilePath $env:CHECK_SETUP -PassThru
+          $seen = $false
+          $deadline = [DateTime]::UtcNow.AddSeconds(65)
+          while (!$setup.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 300
+            $setup.Refresh()
+            if ($setup.HasExited -or !$setup.MainWindowHandle) { continue }
+            if ($setup.MainWindowTitle -notlike '*JobPilot AI*') { continue }
+            $seen = $true
+            if (!(Test-Path -LiteralPath $env:CHECK_SHORTCUT)) { continue }
+            $win = [System.Windows.Automation.AutomationElement]::FromHandle($setup.MainWindowHandle)
+            if ($win.Current.ProcessId -ne $setup.Id) { throw 'Unexpected setup window' }
+            $elements = $win.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)
+            foreach ($item in $elements) {
+              if ($item.Current.AutomationId -eq '1' -and $item.Current.Name -match '^&?Close$' -and $item.Current.IsEnabled) {
+                $item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                if (!$setup.WaitForExit(6000)) { throw 'Setup did not exit after Close' }
+                break
+              }
+            }
+          }
+          if (!$seen -or !$setup.HasExited -or $setup.ExitCode -ne 0) { throw 'Interactive setup did not complete' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:CHECK_SHORTCUT)
+          if ($link.TargetPath -ne $env:CHECK_EXE -or $link.Arguments) { throw 'Unexpected shortcut target' }
+          $instance = Start-Process -FilePath $env:CHECK_SHORTCUT -PassThru
+          if (!$instance -or $instance.Path -ne $env:CHECK_EXE) { throw 'Start menu launch failed' }
+          $state = Join-Path $env:APPDATA 'JobPilot AI\Local State'
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            $instance.Refresh()
+            if ($instance.HasExited) { throw 'Early process exit' }
+            if ($instance.MainWindowTitle -eq 'JobPilot AI' -and $instance.Responding -and (Test-Path $state)) { break }
+          }
+          if ($i -eq 30) { throw 'No responsive JobPilot window' }
+          Write-Output 'Verified interactive setup and launch from the Start menu shortcut'
+          # Rehearse an interrupted launch. Only stop the instance this test started.
+          Stop-Process -InputObject $instance -Force
+          if (!$instance.WaitForExit(12000)) { throw 'Test instance did not exit' }
+          Start-Sleep -Seconds 3
+          `;
+          function registry(key) {
+            return spawnSync("reg.exe", ["query", key], { encoding: "utf8" });
+          }
+          function install(version, interactive = false) {
             console.log("Installing", route, version);
             if (win) {
-              run(path.resolve("JobPilot-AI-" + version + "-x64-Setup.exe"), "/S");
+              const file = path.resolve("JobPilot-AI-" + version + "-x64-Setup.exe");
+              if (interactive) {
+                process.env.CHECK_SETUP = file;
+                process.env.CHECK_SHORTCUT = shortcut;
+                process.env.CHECK_EXE = exe;
+                run(
+                  "powershell.exe",
+                  "-NoProfile",
+                  "-NonInteractive",
+                  "-Command",
+                  interactiveTest,
+                );
+              } else run(file, "/S");
               assert(fs.existsSync(shortcut));
+              const entry = registry(registration);
+              assert.equal(entry.status, 0);
+              assert.equal(
+                entry.stdout.match(/DisplayVersion\s+REG_SZ\s+(\S+)/)?.[1],
+                version,
+              );
             } else if (route === "brew") {
               run("brew", "install", "--cask", cask);
             } else {
@@ -207,6 +278,25 @@ jobs:
             );
             for (const name of ["storage.key", "jobpilot.sqlite"])
               assert(fs.existsSync(join(data, name)));
+            if (win) {
+              assert.equal(registry(registration).status, 1);
+              assert.equal(
+                registry(
+                  String.raw`HKCU\Software\Google\Chrome\NativeMessagingHosts\in.jobpilot.companion`,
+                ).status,
+                1,
+              );
+              assert(
+                !fs.existsSync(
+                  join(
+                    process.env.LOCALAPPDATA,
+                    "JobPilot AI",
+                    "NativeMessagingHosts",
+                    "in.jobpilot.companion.json",
+                  ),
+                ),
+              );
+            }
             console.log("Removed app. Local data remains.");
           }
           function writePDF() {
@@ -236,6 +326,7 @@ jobs:
                 "\n%%EOF\n",
             );
           }
+          let firstKey, protectedKey;
           async function launch(version, other = false) {
             console.log(
               "Launching",
@@ -266,6 +357,22 @@ jobs:
             };
             const s = await call("state");
             assert(s.dry && !s.scheduled && !s.companionSubmit && !s.connected);
+            const key = fs.readFileSync(join(dir, "storage.key"), "utf8").trim();
+            assert.match(key, /^storage-[0-9a-f]{40}$/);
+            firstKey ??= key;
+            assert(
+              (firstKey === key) === !other,
+              "Workspace key isolation or persistence failed",
+            );
+            if (win) {
+              const encrypted = fs.readFileSync(join(dir, key + ".dpapi"));
+              assert(encrypted.length);
+              protectedKey ??= encrypted;
+              assert(
+                protectedKey.equals(encrypted) === !other,
+                "Protected storage changed or was reused",
+              );
+            }
             return s;
           }
           function checkEmpty(s) {
@@ -411,9 +518,9 @@ jobs:
               !fs.existsSync(data) && !fs.existsSync(app),
               "Requires a clean runner",
             );
-            const upgrade = win || route === "upgrade";
+            const upgrade = route === "windows" || route === "upgrade";
             const initial = upgrade ? "2.5.0" : target;
-            install(initial);
+            install(initial, route === "windows-clean");
             checkEmpty(await launch(initial));
             await setup();
             await stop();
@@ -481,11 +588,11 @@ jobs:
             if (!(Get-LocalGroupMember Users | Where-Object { $_.SID -eq $account.SID })) { Add-LocalGroupMember Users $account }
             if (Get-LocalGroupMember Administrators | Where-Object { $_.SID -eq $account.SID }) { throw "Admin membership" }
             $cred = [pscredential]::new("$env:COMPUTERNAME\$name",$pw)
-            $p = Start-Process -FilePath (Get-Command node.exe).Source -Credential $cred -LoadUserProfile -WorkingDirectory $work -ArgumentList @('verify.cjs','windows',$env:TARGET) -RedirectStandardOutput "$work\result.log" -RedirectStandardError "$work\errors.log" -PassThru
+            $p = Start-Process -FilePath (Get-Command node.exe).Source -Credential $cred -LoadUserProfile -WorkingDirectory $work -ArgumentList @('verify.cjs',$env:ROUTE,$env:TARGET) -RedirectStandardOutput "$work\result.log" -RedirectStandardError "$work\errors.log" -PassThru
             if (!$p.WaitForExit(560000)) { throw 'Desktop test timed out' }
             $p.WaitForExit()
             Get-Content "$work\result.log","$work\errors.log"
-            if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$work\result.log" -Pattern '^PASS windows$')) { throw "Standard-user check failed" }
+            if ($p.ExitCode -ne 0 -or !(Select-String -Quiet -Path "$work\result.log" -Pattern "^PASS $($env:ROUTE)$")) { throw "Standard-user check failed" }
           } finally {
             Remove-LocalUser -SID $account.SID
           }

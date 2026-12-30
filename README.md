@@ -9,13 +9,13 @@ Check a job against your profile, draft a message and keep the receipt in one pl
 
 [Release files](https://github.com/HardCoder404/homebrew-jobpilot/releases/tag/v2.5.0) · [SHA-256 checksums](https://github.com/HardCoder404/homebrew-jobpilot/releases/download/v2.5.0/SHA256SUMS)
 
-**Before installing** — The Mac build has an ad hoc signature and is not notarized. The Windows installer is unsigned and still needs a clean Windows test. Your operating system may warn or block installation. Keep security protections enabled. If your device blocks the app, stop and wait for a trusted build. The installers include the desktop runtime.
+**Before installing** — The Mac build has an ad hoc signature and is not notarized. The Windows installer is unsigned. Your operating system may warn or block installation. Keep security protections enabled. If your device blocks the app, stop and wait for a trusted build. The installers include the desktop runtime.
 
 ### Install
 
 - **Mac** — Open the DMG and drag JobPilot AI into Applications. Launch it from Applications. Quit an older copy first.
 - **Homebrew on Apple silicon** — Use the fully qualified cask below. Review the [cask](https://github.com/HardCoder404/homebrew-jobpilot/blob/main/Casks/jobpilot-ai.rb) before installing. Pick either the DMG or Homebrew for the same Mac.
-- **Windows x64** — Run the installer under your own Windows account, then open JobPilot AI from Start.
+- **Windows x64** — Run the installer under your own Windows account, then open JobPilot AI from Start. Leave it open for at least 20 seconds on first launch. Forcing it to quit while Windows saves the profile can prevent the next launch.
 
 ```sh
 brew install --cask hardcoder404/jobpilot/jobpilot-ai

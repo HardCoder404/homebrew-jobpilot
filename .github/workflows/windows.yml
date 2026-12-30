@@ -59,7 +59,11 @@ jobs:
             if (!$x64) { throw "Missing x64 dependencies" }
             Write-Output $x64.Name
             Add-AppxPackage -Path (Resolve-Path $bundle) -DependencyPath $x64.FullName
-            $env:PATH = "$env:LOCALAPPDATA\Microsoft\WindowsApps;$env:PATH"
+            # Use the package executable directly. The Server alias can pass its own path as a command.
+            $packagePath = (Get-AppxPackage -Name Microsoft.DesktopAppInstaller).InstallLocation
+            if (!(Test-Path (Join-Path $packagePath 'winget.exe'))) { throw "Missing App Installer" }
+            $env:PATH = "$packagePath;$env:PATH"
+            (Get-Command winget.exe).Source
             winget --version
             if ($LASTEXITCODE) { throw "WinGet unavailable" }
             if ($inputs.method -eq 'manifest') {

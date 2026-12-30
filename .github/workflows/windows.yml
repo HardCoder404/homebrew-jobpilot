@@ -103,6 +103,7 @@ jobs:
               $install = Start-Process -FilePath $cli -ArgumentList @('install', '--manifest', "`"$dir`"", '--disable-interactivity', '--verbose-logs') -PassThru -NoNewWindow
               if (!$install.WaitForExit(25000)) {
                 # Read dialog titles and text on this disposable VM only. Never accept a prompt.
+                Add-Type -AssemblyName UIAutomationTypes
                 Add-Type -AssemblyName UIAutomationClient
                 $tree = [System.Windows.Automation.TreeScope]
                 $root = [System.Windows.Automation.AutomationElement]::RootElement
@@ -159,7 +160,8 @@ jobs:
               Write-Host "JobPilot main window title [$($instance.MainWindowTitle)], responsive $($instance.Responding), database $(Test-Path $database), key $(Test-Path $keyFile)"
               if ($instance.MainWindowTitle -ne 'JobPilot AI' -or !$instance.Responding -or !(Test-Path $keyFile)) {
                 Get-Content "$env:RUNNER_TEMP\app-stderr.log" -Tail 20
-                Add-Type -AssemblyName UIAutomationClient
+              Add-Type -AssemblyName UIAutomationTypes
+              Add-Type -AssemblyName UIAutomationClient
                 $root = [System.Windows.Automation.AutomationElement]::RootElement
                 $filter = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $instance.Id)
                 $windows = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $filter)

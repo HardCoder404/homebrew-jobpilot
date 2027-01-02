@@ -15,13 +15,25 @@ Check a job against your profile, draft a message and keep the receipt in one pl
 
 ### Install
 
-- **Mac** — Open the DMG and drag JobPilot AI into Applications. Launch it from Applications. Quit an older copy first.
-- **Homebrew on Apple silicon** — Use the fully qualified cask below. Review the [cask](https://github.com/HardCoder404/homebrew-jobpilot/blob/main/Casks/jobpilot-ai.rb) before installing. Pick either the DMG or Homebrew for the same Mac.
-- **Windows x64** — Run the installer under your own Windows account, then open JobPilot AI from Start. Leave it open for at least 20 seconds on first launch. Forcing it to quit while Windows saves the profile can prevent the next launch.
+#### Mac (Apple silicon)
+
+Open the DMG and drag JobPilot AI into Applications, or install the [Homebrew cask](https://github.com/HardCoder404/homebrew-jobpilot/blob/main/Casks/jobpilot-ai.rb) from Terminal. Quit any older copy first.
 
 ```sh
 brew install --cask hardcoder404/jobpilot/jobpilot-ai
 ```
+
+#### Windows (x64)
+
+Run this WinGet command in PowerShell or Command Prompt, or use the Windows installer above.
+
+```powershell
+winget install --id JobPilot.JobPilotAI --exact --source winget
+```
+
+If WinGet can't find the package, run `winget source update --name winget` and try again.
+
+Open JobPilot AI from Start. On first launch, leave it open for at least 20 seconds so Windows can save your profile.
 
 ### First application
 

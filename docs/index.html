@@ -192,8 +192,22 @@
         padding: 20px 25px;
       }
       section h2 {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 4px 12px;
         font-size: 18px;
         letter-spacing: -0.4px;
+      }
+      section h2 span {
+        color: #59627c;
+        font-size: 14px;
+        font-weight: 500;
+        letter-spacing: normal;
+      }
+      .cmd + h2 {
+        margin-top: 22px;
       }
       .cmd {
         padding: 14px 16px;
@@ -201,6 +215,9 @@
         border-radius: 11px;
         margin-top: 12px;
         color: #f2f2ff;
+      }
+      .cmd code span {
+        white-space: nowrap;
       }
       code {
         font:
@@ -213,6 +230,7 @@
       }
       button {
         flex: none;
+        min-width: 76px;
         cursor: pointer;
         background: none;
         border: 1px solid #555b79;
@@ -293,11 +311,9 @@
           flex-direction: column;
           align-items: stretch;
         }
-        #command {
-          font-size: clamp(10.75px, 3.22vw, 14px);
-        }
-        code {
-          font-size: 13px;
+        .cmd code {
+          font-size: clamp(10.75px, 3.22vw, 13px);
+          text-wrap: balance;
         }
         .download {
           margin: 16px 0 10px;
@@ -307,6 +323,11 @@
         }
         .links {
           gap: 16px;
+        }
+      }
+      @media (max-width: 470px) {
+        section h2 {
+          flex-direction: column;
         }
       }
       @media (max-width: 370px) {
@@ -426,13 +447,26 @@
         </article>
       </div>
       <section>
-        <h2>Install with Homebrew on Mac</h2>
+        <h2>Mac · Homebrew <span>Terminal</span></h2>
         <div class="cmd">
-          <code id="command">brew install --cask hardcoder404/jobpilot/jobpilot-ai</code
-          ><button
+          <code id="command">brew install --cask hardcoder404/jobpilot/jobpilot-ai</code>
+          <button
             type="button"
             id="copy"
             aria-label="Copy Homebrew command"
+            aria-live="polite"
+            hidden
+          >
+            Copy
+          </button>
+        </div>
+        <h2>Windows · WinGet <span>PowerShell or Command Prompt</span></h2>
+        <div class="cmd">
+          <code id="win-command">winget install <span>--id JobPilot.JobPilotAI</span> <span>--exact --source winget</span></code>
+          <button
+            type="button"
+            id="win-copy"
+            aria-label="Copy WinGet command"
             aria-live="polite"
             hidden
           >
@@ -461,6 +495,6 @@
         ><a href="https://github.com/HardCoder404/homebrew-jobpilot/releases/tag/v2.5.1">GitHub release ↗</a>
       </div>
     </footer>
-    <script src="copy.js"></script>
+    <script src="copy.js?v=2"></script>
   </body>
 </html>
